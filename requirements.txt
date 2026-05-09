@@ -1,0 +1,26 @@
+# Weather Forecast & Alert Application — Python Dependencies
+
+# HTTP client
+httpx>=0.27.0
+requests>=2.31.0
+
+# Data processing
+pandas>=2.1.0
+
+# Dashboard
+streamlit>=1.35.0
+
+# Charts
+plotly>=5.20.0
+
+# Environment variables
+python-dotenv>=1.0.0
+
+# Optional: scheduler (for auto-refresh in production)
+# apscheduler>=3.10.0
+
+# Optional: SMS notifications
+# twilio>=8.0.0
+
+# Standard library modules used (no install needed):
+# sqlite3, json, datetime, os, sys, csv, random, smtplib
