@@ -159,9 +159,3 @@ python -m ruff check .
 - **Bộ suy luận cảnh báo (1.200 lượt mô phỏng = 300 lượt × 4 kịch bản)**: Giảm **99,3%** cảnh báo nhiễu trong điều kiện bình thường (tỷ lệ trạng thái yên tĩnh tăng từ `0,0%` lên `99,0%`), giảm **31,1% – 64,5%** cảnh báo trùng lặp ở các kịch bản cực đoan, thời gian xử lý trung bình chỉ **4,80 – 5,58 ms/lượt**.
 - **Hệ thống Email chống spam (chu kỳ 24 giờ, 3 người nhận tại 2 thành phố)**: Giảm từ **144 email xuống còn 6 email** (tỷ lệ giảm spam `ESRR = 95,83%`).
 - **Kiểm thử tự động**: **51 / 51 unit tests đạt (100%)** (`test_rules`: 17, `test_email`: 23, `test_report`: 7, `test_ingest`: 4).
-
----
-
-## 📄 Giấy phép
-
-MIT License — Phát triển phục vụ mục đích học tập và nghiên cứu.
