@@ -21,7 +21,7 @@ need timely weather alerts to make operational decisions. This project automates
 - **Alert rule evaluation** (heat wave, heavy rain, high wind, UV, fog)
 - **Visual dashboards** (temperature trends, 7-day outlook, wind/humidity)
 - **Report generation** (CSV exports + markdown reports)
-- **Notification dispatch** (Telegram / Email, with 12-hour de-duplication)
+- **Notification dispatch** (Email, with 12-hour de-duplication)
 
 ---
 
@@ -47,7 +47,7 @@ need timely weather alerts to make operational decisions. This project automates
 - 📊 **5 interactive Plotly charts** — 24h temp+rain, 7-day outlook, wind & humidity, UV & cloud, rain probability
 - 📥 **3 download formats** — Hourly CSV, Daily CSV, Markdown report
 - 🗄️ **SQLite persistence** — all data cached locally
-- 🔔 **Notifications** — Telegram Bot + Gmail SMTP (optional, with 12h debounce)
+- 🔔 **Notifications** — Gmail SMTP (optional, with 12h debounce)
 - 🔄 **Auto-refresh** — configurable interval in dashboard
 
 ---
@@ -64,7 +64,7 @@ need timely weather alerts to make operational decisions. This project automates
 | Database | SQLite3 |
 | Weather API | Open-Meteo (free) |
 | Env vars | python-dotenv |
-| Notifications | Telegram Bot API, Gmail SMTP |
+| Notifications | Gmail SMTP |
 
 ---
 
@@ -93,8 +93,17 @@ Weather-Forecast-Alert-Application/
 │   └── refresh.py        ← Scheduled batch refresh job
 │
 ├── notify/
-│   └── alert.py          ← Telegram / Email dispatcher
+│   ├── alert.py          ← Alert dispatcher
+│   ├── email_service.py  ← Gmail SMTP client (HTML/Text, retry, digest)
+│   └── subscriptions.py  ← Subscription manager (per-city recipients)
 │
+├── src/
+│   ├── i18n_vi.py        ← Vietnamese labels, descriptions, and weather translations
+│   ├── ingest.py         ← Open-Meteo fetcher + simulation generator
+│   ├── rules.py          ← Alert rule engine (11 rules)
+│   └── report.py         ← CSV + Markdown report generator
+│
+├── tests/                ← Pytest test suite (51 test cases)
 ├── data/                 ← Sample JSON payloads (for reference)
 ├── outputs/              ← Generated CSV files
 ├── reports/              ← Generated Markdown reports
@@ -123,15 +132,23 @@ python3 -m venv venv
 source venv/bin/activate
 ```
 
-### 3. Install dependencies
+### 3. Install & upgrade dependencies
 ```bash
-pip install -r requirements.txt
+python -m pip install --upgrade pip
+pip install -r requirements.txt --upgrade
+pip install -r requirements-dev.txt
 ```
 
 ### 4. Set up environment variables (optional)
 ```bash
 cp .env.example .env
-# Edit .env — only needed for Telegram / Email alerts
+# Chỉnh sửa .env — cấu hình Gmail SMTP (sử dụng Mật khẩu ứng dụng / App Password)
+```
+
+### 5. Chạy kiểm thử tự động (Unit Tests & Linter)
+```bash
+python -m pytest tests -q
+python -m ruff check .
 ```
 
 ---
@@ -156,17 +173,24 @@ Enable the **Simulation Mode** toggle in the dashboard sidebar.
 # Fetch all cities (real API)
 python main.py fetch
 
-# Fetch with simulation
-python main.py fetch --simulate
+# Fetch with simulation scenarios (normal, storm, heat, cold)
+python main.py fetch --simulate --scenario storm
 
-# Fetch + dispatch alerts
-python main.py fetch --simulate --alerts
+# Fetch + dispatch alerts (with optional dry-run preview)
+python main.py fetch --simulate --scenario storm --alerts
+python main.py fetch --alerts --dry-run
 
 # Print current weather for one city
-python main.py current --city "Mumbai, IN"
+python main.py current --city "Hà Nội"
 
-# List all saved locations
+# List all saved locations (Vietnamese cities)
 python main.py locations
+
+# Email subscriptions & test
+python main.py notify-test --to you@gmail.com
+python main.py subscribe --email you@gmail.com --city "Hà Nội" --min warn --digest
+python main.py subscriptions
+python main.py digest --dry-run
 ```
 
 ### Option D — Scheduled refresh (cron)
@@ -219,7 +243,7 @@ After completing this project you will understand:
 - Plotly interactive charts inside Streamlit
 - Rule-engine pattern (data-driven alert conditions)
 - Environment variable management with `.env`
-- Telegram Bot API and SMTP email integration
+- SMTP email integration
 - Git workflow with meaningful commit messages
 - Writing production-quality Python: modular, commented, error-handled
 
@@ -228,7 +252,7 @@ After completing this project you will understand:
 ## 💼 Interview Q&A (Quick Reference)
 
 **Q: Explain your project.**
-A: I built a Python application that fetches real-time and 7-day forecast data from the Open-Meteo API (free, no key required) for any city. It parses JSON responses, stores data in SQLite, evaluates 11 configurable alert rules (rain, heat, wind, UV, etc.), and displays everything in an interactive Streamlit dashboard with Plotly charts. Users can download CSV reports and receive Telegram/email alerts.
+A: I built a Python application that fetches real-time and 7-day forecast data from the Open-Meteo API (free, no key required) for any city. It parses JSON responses, stores data in SQLite, evaluates 11 configurable alert rules (rain, heat, wind, UV, etc.), and displays everything in an interactive Streamlit dashboard with Plotly charts. Users can download CSV reports and receive email alerts.
 
 **Q: Why Open-Meteo?**
 A: It's completely free, requires no API key, supports 150+ weather variables, and provides hourly + daily forecasts for any lat/lon globally — perfect for a student project.
@@ -258,3 +282,4 @@ MIT — free for educational use and GitHub portfolio projects.
 ---
 
 *Built with ❤️ using Python, Streamlit, and Open-Meteo.*
+

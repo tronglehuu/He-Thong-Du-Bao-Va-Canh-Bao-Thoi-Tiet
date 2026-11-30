@@ -1,0 +1,27 @@
+# Cau hinh lint cho du an (chay: ruff check .)
+target-version = "py310"
+line-length = 110
+
+[lint]
+select = ["E", "F", "I", "UP", "B", "RUF"]
+# Cac luat qua khat khe voi code da chay on, hoac co y (fallback bat Exception rong):
+ignore = [
+    "C408",   # dict(...) thay cho {...}
+    "BLE001", # bat Exception rong (co y trong fallback mang / SMTP)
+    "RUF013", # tham so Optional chua ghi ro
+    "ISC004", # noi chuoi trong collection
+    "RUF015", # next(iter(x))
+    "E501",   # do dai dong (da xu ly boi line-length)
+    "UP035",  # deprecated import (typing.List o code cu)
+    "UP006",  # List[int] -> list[int]
+    "UP045",  # Optional[X] -> X | None
+    "UP017",  # datetime.timezone.utc -> datetime.UTC
+    "E402",   # import sau sys.path.insert (bootstrap du an)
+    "RUF001", # ky tu tieng Viet / en-dash trong chuoi hien thi UI
+]
+
+[lint.isort]
+known-first-party = ["db", "jobs", "notify", "src", "tests"]
+
+[format]
+quote-style = "double"

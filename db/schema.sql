@@ -55,5 +55,33 @@ CREATE TABLE IF NOT EXISTS alert_log (
     id          INTEGER PRIMARY KEY,
     location_id INT,
     code        TEXT,
+    sent_at     TEXT,
+    channel     TEXT DEFAULT 'any',
+    severity    TEXT
+);
+
+-- Người đăng ký nhận cảnh báo / bản tin theo từng thành phố
+CREATE TABLE IF NOT EXISTS subscriptions (
+    id            INTEGER PRIMARY KEY,
+    email         TEXT NOT NULL,
+    location_id   INTEGER NOT NULL,
+    min_severity  TEXT NOT NULL DEFAULT 'warn',
+    daily_digest  INTEGER NOT NULL DEFAULT 0,
+    active        INTEGER NOT NULL DEFAULT 1,
+    created_at    TEXT,
+    UNIQUE(email, location_id),
+    FOREIGN KEY(location_id) REFERENCES locations(id)
+);
+
+-- Lịch sử mọi thông báo đã gửi (hoặc thất bại)
+CREATE TABLE IF NOT EXISTS notification_log (
+    id          INTEGER PRIMARY KEY,
+    kind        TEXT,          -- 'alert' | 'digest' | 'test'
+    channel     TEXT,          -- 'email' | 'telegram'
+    recipient   TEXT,
+    location_id INTEGER,
+    subject     TEXT,
+    status      TEXT,          -- 'sent' | 'failed' | 'dry_run'
+    error       TEXT,
     sent_at     TEXT
 );

@@ -1,123 +1,211 @@
 """
 notify/alert.py
-Notification dispatcher — Telegram (primary) with SMTP email stub.
-Debounces: same alert code won't repeat within 12 h for same location.
+Gửi cảnh báo và bản tin qua email (Gmail SMTP).
+
+Quy tắc:
+  - Mỗi người nhận một thư riêng; mỗi thư gộp tất cả cảnh báo của 1 thành phố.
+  - Người nhận lấy từ bảng `subscriptions`; thành phố chưa ai đăng ký thì dùng
+    ALERT_EMAIL trong .env.
+  - Chống gửi lặp theo (thành phố, mã cảnh báo, người nhận): trong N giờ không gửi
+    lại, trừ khi cảnh báo được NÂNG MỨC.
+  - Chỉ ghi "đã gửi" khi email thực sự gửi được; mọi lần gửi đều ghi notification_log.
 """
-import os
-import sqlite3
 import datetime as dt
-import smtplib
-from email.mime.text import MIMEText
-from typing import List, Dict, Any
+import logging
+import sqlite3
+from collections.abc import Callable
+from typing import Any
 
-DB_PATH = os.path.join(os.path.dirname(__file__), "..", "db", "weather.db")
+from db.init_db import DB_PATH
+from notify import subscriptions as subs
+from notify.email_service import (
+    EmailConfig,
+    EmailSendError,
+    build_alert_message,
+    build_digest_message,
+    load_email_config,
+    mask_email,
+    send_email,
+)
+from src.rules import SEVERITY_RANK, severity_at_least
 
-# ── Telegram ──────────────────────────────────────────────────────────────────
-def telegram_send(bot_token: str, chat_id: str, text: str) -> bool:
-    try:
-        import requests
-        url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
-        r = requests.get(url, params={"chat_id": chat_id, "text": text}, timeout=10)
-        return r.status_code == 200
-    except Exception as e:
-        print(f"[Telegram] Error: {e}")
-        return False
+log = logging.getLogger(__name__)
 
 
-# ── SMTP Email ────────────────────────────────────────────────────────────────
-def email_send(sender: str, password: str, recipient: str,
-               subject: str, body: str) -> bool:
-    """Send via Gmail SMTP. Set SMTP_USER and SMTP_PASS in .env."""
-    try:
-        msg = MIMEText(body)
-        msg["Subject"] = subject
-        msg["From"] = sender
-        msg["To"] = recipient
-        with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
-            server.login(sender, password)
-            server.sendmail(sender, recipient, msg.as_string())
+def _now_utc() -> str:
+    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _connect(db: str | None) -> sqlite3.Connection:
+    con = sqlite3.connect(db or DB_PATH)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def log_notification(con: sqlite3.Connection, kind: str, channel: str, recipient: str,
+                     location_id: int | None, subject: str, status: str,
+                     error: str = ""):
+    con.execute(
+        "INSERT INTO notification_log(kind, channel, recipient, location_id, subject, status, error, sent_at)"
+        " VALUES (?,?,?,?,?,?,?,?)",
+        (kind, channel, mask_email(recipient) if channel == "email" else recipient,
+         location_id, subject, status, error[:300], _now_utc()),
+    )
+
+
+# ── Debounce ──────────────────────────────────────────────────────────────────
+def _should_send(con: sqlite3.Connection, location_id: int, alert: dict[str, Any],
+                 recipient: str, channel: str, debounce_hours: int) -> bool:
+    """True nếu cảnh báo này nên gửi cho người nhận: chưa gửi trong N giờ,
+    hoặc lần trước gửi ở mức thấp hơn (nâng mức)."""
+    row = con.execute(
+        "SELECT severity FROM alert_log WHERE location_id=? AND code=? AND channel=?"
+        " AND sent_at >= datetime('now', ?) ORDER BY id DESC LIMIT 1",
+        (location_id, alert["code"], f"{channel}:{recipient}", f"-{int(debounce_hours)} hours"),
+    ).fetchone()
+    if row is None:
         return True
-    except Exception as e:
-        print(f"[Email] Error: {e}")
-        return False
+    prev = row["severity"] or "info"
+    return SEVERITY_RANK.get(alert["severity"], 0) > SEVERITY_RANK.get(prev, 0)
 
 
-# ── Debounce + dispatch ───────────────────────────────────────────────────────
+def _record_sent(con: sqlite3.Connection, location_id: int, alerts: list[dict[str, Any]],
+                 recipient: str, channel: str):
+    for a in alerts:
+        con.execute(
+            "INSERT INTO alert_log(location_id, code, sent_at, channel, severity)"
+            " VALUES (?,?,datetime('now'),?,?)",
+            (location_id, a["code"], f"{channel}:{recipient}", a["severity"]),
+        )
+
+
+# ── Gửi cảnh báo ──────────────────────────────────────────────────────────────
 def dispatch_if_new(
     location_id: int,
     location_name: str,
-    alerts: List[Dict[str, Any]],
-    db: str = None,
-) -> List[str]:
+    alerts: list[dict[str, Any]],
+    db: str | None = None,
+    cfg: EmailConfig | None = None,
+    current: dict | None = None,
+    daily_rows: list | None = None,
+    dry_run: bool = False,
+    sender: Callable = send_email,
+) -> list[str]:
+    """Gửi email cảnh báo cho người đăng ký thành phố này.
+
+    Trả về danh sách địa chỉ (đã che) nhận được thư. Với dry_run=True chỉ ghi
+    log 'dry_run' và in tiêu đề, không gửi.
     """
-    For each fired alert, check if it was already sent within 12 h.
-    Returns list of alert codes that were dispatched.
-    """
-    db = db or DB_PATH
-    con = sqlite3.connect(db)
+    cfg = cfg or load_email_config()
+    if not alerts:
+        return []
+    if not cfg.enabled:
+        log.info("Email đang tắt (EMAIL_ENABLED=false).")
+        return []
+    if not dry_run and cfg.missing():
+        log.warning("Thiếu cấu hình email: %s", ", ".join(cfg.missing()))
+        return []
 
-    # Ensure alert_log table exists
-    con.execute("""
-        CREATE TABLE IF NOT EXISTS alert_log (
-            id          INTEGER PRIMARY KEY,
-            location_id INT,
-            code        TEXT,
-            sent_at     TEXT
-        )
-    """)
+    con = _connect(db)
+    recipients = subs.recipients_for_location(location_id, db)
+    if not recipients:   # chưa ai đăng ký: dùng người nhận mặc định
+        recipients = [{"email": e, "min_severity": cfg.min_severity}
+                      for e in cfg.default_recipients]
 
-    bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "")
-    chat_id   = os.getenv("TELEGRAM_CHAT_ID", "")
-    smtp_user = os.getenv("SMTP_USER", "")
-    smtp_pass = os.getenv("SMTP_PASS", "")
-    email_to  = os.getenv("ALERT_EMAIL", "")
+    delivered: list[str] = []
+    for r in recipients:
+        addr = r["email"]
+        floor = r.get("min_severity") or cfg.min_severity
+        wanted = [a for a in alerts if severity_at_least(a["severity"], floor)]
+        fresh = [a for a in wanted
+                 if _should_send(con, location_id, a, addr, "email", cfg.debounce_hours)]
+        if not fresh:
+            continue
 
-    dispatched = []
-
-    for a in alerts:
-        # Check debounce
-        recent = con.execute(
-            """SELECT 1 FROM alert_log
-               WHERE location_id=? AND code=?
-               AND sent_at >= datetime('now', '-12 hours')""",
-            (location_id, a["code"])
-        ).fetchone()
-
-        if recent:
-            continue   # already sent recently
-
-        msg = (
-            f"{a['icon']} WEATHER ALERT — {location_name}\n"
-            f"[{a['severity'].upper()}] {a['label']}\n"
-            f"{a['description']}"
-        )
-
-        sent = False
-
-        # Try Telegram
-        if bot_token and chat_id:
-            sent = telegram_send(bot_token, chat_id, msg)
-
-        # Try Email
-        if smtp_user and smtp_pass and email_to:
-            sent = email_send(
-                smtp_user, smtp_pass, email_to,
-                subject=f"[{a['severity'].upper()}] {a['label']} — {location_name}",
-                body=msg,
-            ) or sent
-
-        if not (bot_token or smtp_user):
-            # No notifier configured — just log
-            print(f"[NOTIFY] {msg}")
-            sent = True
-
-        if sent:
-            con.execute(
-                "INSERT INTO alert_log(location_id, code, sent_at) VALUES (?,?,datetime('now'))",
-                (location_id, a["code"])
-            )
-            dispatched.append(a["code"])
+        msg = build_alert_message(cfg, addr, location_name, fresh,
+                                  current=current, daily_rows=daily_rows)
+        subject = str(msg["Subject"])
+        if dry_run:
+            print(f"[DRY-RUN] -> {mask_email(addr)} | {subject}")
+            log_notification(con, "alert", "email", addr, location_id, subject, "dry_run")
+            continue
+        try:
+            sender(cfg, msg)
+        except EmailSendError as e:
+            log_notification(con, "alert", "email", addr, location_id, subject, "failed", str(e))
+            log.error("Gửi cảnh báo tới %s thất bại: %s", mask_email(addr), e)
+            con.commit()
+            continue
+        _record_sent(con, location_id, fresh, addr, "email")
+        log_notification(con, "alert", "email", addr, location_id, subject, "sent")
+        delivered.append(mask_email(addr))
+        con.commit()
 
     con.commit()
     con.close()
-    return dispatched
+    return delivered
+
+
+# ── Bản tin hằng ngày ─────────────────────────────────────────────────────────
+def _digest_already_sent_today(con: sqlite3.Connection, recipient_masked: str) -> bool:
+    row = con.execute(
+        "SELECT 1 FROM notification_log WHERE kind='digest' AND channel='email'"
+        " AND recipient=? AND status='sent' AND date(sent_at, '+7 hours') = date('now', '+7 hours')",
+        (recipient_masked,),
+    ).fetchone()
+    return row is not None
+
+
+def send_digests(
+    section_for_location: Callable[[int], dict[str, Any] | None],
+    db: str | None = None,
+    cfg: EmailConfig | None = None,
+    only_to: str | None = None,
+    dry_run: bool = False,
+    force: bool = False,
+    sender: Callable = send_email,
+) -> dict[str, str]:
+    """Gửi bản tin hằng ngày cho mọi người đã đăng ký digest.
+
+    section_for_location(location_id) trả về dict {location_name, current,
+    daily_rows, alerts} hoặc None nếu không lấy được dữ liệu.
+    Trả về {email_đã_che: 'sent' | 'failed' | 'dry_run' | 'skipped'}.
+    """
+    cfg = cfg or load_email_config()
+    result: dict[str, str] = {}
+    if not cfg.enabled:
+        return result
+    if not dry_run and cfg.missing():
+        log.warning("Thiếu cấu hình email: %s", ", ".join(cfg.missing()))
+        return result
+
+    con = _connect(db)
+    for addr, loc_ids in subs.digest_subscribers(db).items():
+        if only_to and addr != only_to.strip().lower():
+            continue
+        masked = mask_email(addr)
+        if not dry_run and not force and _digest_already_sent_today(con, masked):
+            result[masked] = "skipped"      # hôm nay đã gửi rồi
+            continue
+        sections = [s for s in (section_for_location(i) for i in loc_ids) if s]
+        if not sections:
+            result[masked] = "skipped"
+            continue
+        msg = build_digest_message(cfg, addr, sections)
+        subject = str(msg["Subject"])
+        if dry_run:
+            print(f"[DRY-RUN] digest -> {masked} | {subject}")
+            log_notification(con, "digest", "email", addr, None, subject, "dry_run")
+            result[masked] = "dry_run"
+            continue
+        try:
+            sender(cfg, msg)
+            log_notification(con, "digest", "email", addr, None, subject, "sent")
+            result[masked] = "sent"
+        except EmailSendError as e:
+            log_notification(con, "digest", "email", addr, None, subject, "failed", str(e))
+            result[masked] = "failed"
+        con.commit()
+    con.commit()
+    con.close()
+    return result

@@ -1,141 +1,222 @@
 """
 src/ingest.py
-Provider-agnostic weather ingestion client.
-Supports:
-  - Open-Meteo  (free, no key required)
-  - OpenWeatherMap (optional, set OWM_API_KEY in .env)
-  - Simulation mode (random data when offline)
+Lấy dữ liệu thời tiết và lưu vào SQLite.
+Hỗ trợ:
+  - Open-Meteo (miễn phí, không cần key)
+  - Chế độ giả lập (simulation) khi offline, có thể ép kịch bản cảnh báo để demo
 """
-import httpx
-import sqlite3
-import json
 import datetime as dt
+import json
+import logging
+import math
 import os
 import random
+import sqlite3
+
+import httpx
+
+log = logging.getLogger(__name__)
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "..", "db", "weather.db")
 
-# ── Open-Meteo URL (free, no API key needed) ──────────────────────────────────
+# Đơn vị gió: m/s (khớp với ngưỡng trong rules.py).
+# timezone=auto: Open-Meteo tự xác định múi giờ theo tọa độ.
 OPEN_METEO_URL = (
     "https://api.open-meteo.com/v1/forecast"
     "?latitude={lat}&longitude={lon}"
-    "&hourly=temperature_2m,relative_humidity_2m,precipitation_probability,"
-    "precipitation,wind_speed_10m,wind_gusts_10m,cloud_cover,uv_index,"
-    "pressure_msl,visibility"
+    "&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,"
+    "precipitation_probability,precipitation,weather_code,wind_speed_10m,"
+    "wind_gusts_10m,cloud_cover,uv_index,pressure_msl,visibility"
     "&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,"
     "precipitation_probability_max,wind_speed_10m_max,uv_index_max,sunrise,sunset"
-    "&current_weather=true&timezone={tz}&forecast_days=7"
+    "&current_weather=true&wind_speed_unit=ms&timezone={tz}&forecast_days=7"
 )
 
 
-# ── Fetch from Open-Meteo ─────────────────────────────────────────────────────
-def fetch_open_meteo(lat: float, lon: float, tz: str = "Asia/Kolkata") -> dict:
+def utcnow() -> dt.datetime:
+    """UTC hiện tại (naive) - tương thích Python 3.10+."""
+    return dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+
+
+# ── Open-Meteo ────────────────────────────────────────────────────────────────
+def fetch_open_meteo(lat: float, lon: float, tz: str = "auto") -> dict:
+    tz = tz or "auto"
     url = OPEN_METEO_URL.format(lat=lat, lon=lon, tz=tz)
     with httpx.Client(timeout=20) as client:
         r = client.get(url)
         r.raise_for_status()
-        return r.json()
+        data = r.json()
+    data["_wind_unit"] = "m/s"
+    return data
 
 
-# ── Simulated weather data (offline / demo mode) ──────────────────────────────
-def generate_simulated_data(lat: float, lon: float) -> dict:
-    """Generate realistic-looking fake weather data for demonstration."""
-    now = dt.datetime.utcnow()
-    base_temp = random.uniform(18, 42)          # °C
-    hourly_times, temps, humidity, precip_prob = [], [], [], []
-    precip, wind, gusts, cloud, uv, pressure, vis = [], [], [], [], [], [], []
+# ── Giả lập ───────────────────────────────────────────────────────────────────
+# Kịch bản: normal = thời tiết bình thường (hiếm cảnh báo),
+#           storm = bão/mưa lớn, heat = nắng nóng, cold = rét đậm
+SCENARIOS = ("normal", "storm", "heat", "cold")
 
-    for h in range(168):  # 7 days × 24 h
-        ts = (now + dt.timedelta(hours=h)).strftime("%Y-%m-%dT%H:00")
-        hourly_times.append(ts)
-        temps.append(round(base_temp + random.uniform(-5, 8), 1))
-        humidity.append(round(random.uniform(30, 95), 1))
-        precip_prob.append(random.choice([0, 0, 10, 20, 40, 60, 80, 90]))
-        precip.append(round(random.uniform(0, 5) if precip_prob[-1] > 50 else 0, 1))
-        wind.append(round(random.uniform(1, 20), 1))
-        gusts.append(round(wind[-1] + random.uniform(0, 8), 1))
-        cloud.append(round(random.uniform(0, 100), 1))
-        uv.append(round(random.uniform(0, 11), 1))
-        pressure.append(round(random.uniform(995, 1025), 1))
-        vis.append(round(random.uniform(1000, 20000), 0))
+
+def generate_simulated_data(lat: float, lon: float, scenario: str = "normal",
+                            seed: int = None) -> dict:
+    """Sinh dữ liệu giả lập, phân phối thực tế cho khí hậu Việt Nam.
+
+    scenario='normal' hiếm khi kích hoạt cảnh báo; các kịch bản khác ép
+    cảnh báo xuất hiện để phục vụ demo.
+    """
+    rng = random.Random(seed)
+    now = utcnow()
+    # Giờ địa phương gần đúng theo kinh độ (đủ cho dữ liệu giả lập)
+    local_now = now + dt.timedelta(hours=round(lon / 15))
+    start = local_now.replace(minute=0, second=0, microsecond=0)
+
+    base_temp = rng.uniform(21, 28)
+    # Mưa theo từng đợt (spell) thay vì rải ngẫu nhiên từng giờ:
+    # normal: ~12% số ngày có đợt mưa; storm/others cao hơn.
+    spell_chance = {"normal": 0.12, "storm": 0.9}.get(scenario, 0.15)
+    rain_hours = set()
+    for day_i in range(7):
+        if rng.random() < spell_chance:
+            begin = day_i * 24 + rng.randint(10, 20)
+            length = rng.randint(3, 8) if scenario != "storm" else rng.randint(10, 18)
+            rain_hours.update(range(begin, min(begin + length, 168)))
+    if scenario == "heat":
+        base_temp = rng.uniform(34, 37)
+    elif scenario == "cold":
+        base_temp = rng.uniform(4, 8)
+
+    times, temps, feels, humidity, precip_prob = [], [], [], [], []
+    precip, wind, gusts, cloud, uv, pressure, vis, wcode = [], [], [], [], [], [], [], []
+
+    for h in range(168):
+        ts_dt = start + dt.timedelta(hours=h)
+        times.append(ts_dt.strftime("%Y-%m-%dT%H:00"))
+        hour = ts_dt.hour
+        # nhiệt độ theo chu kỳ ngày: nóng nhất ~15h, mát nhất ~3h
+        diurnal = 4.5 * math.sin((hour - 9) / 24 * 2 * math.pi)
+        t = round(base_temp + diurnal + rng.uniform(-1, 1), 1)
+        temps.append(t)
+        rainy = h in rain_hours
+        rh_base = 90 if rainy else 64
+        rh = round(min(100, max(35, rh_base - diurnal * 2 + rng.uniform(-5, 5))), 1)
+        humidity.append(rh)
+        feels.append(round(t + (rh - 60) * 0.06, 1))
+
+        pp = rng.choice([60, 70, 80, 90]) if rainy else rng.choice([0, 0, 5, 10, 20, 30])
+        precip_prob.append(pp)
+        precip.append(round(rng.uniform(0.3, 2.0) if rainy else 0, 1))
+        if scenario == "storm" and rainy:
+            precip[-1] = round(rng.uniform(2, 8), 1)
+
+        w = rng.uniform(1, 6)
+        g = w + rng.uniform(1, 5)
+        if scenario == "storm":
+            w = rng.uniform(8, 18)
+            g = w + rng.uniform(4, 10)
+        wind.append(round(w, 1))
+        gusts.append(round(g, 1))
+        cloud.append(round(rng.uniform(70, 100) if rainy else rng.uniform(5, 70), 1))
+        daylight = max(0.0, math.sin((hour - 6) / 12 * math.pi)) if 6 <= hour <= 18 else 0.0
+        uv_peak = 12.5 if scenario == "heat" else rng.uniform(4.5, 7.5)
+        uv.append(round(uv_peak * daylight * (0.4 if rainy else 1), 1))
+        pressure.append(round(rng.uniform(1006, 1016) - (8 if scenario == "storm" else 0), 1))
+        vis.append(round(rng.uniform(300, 900) if (scenario == "cold" and hour < 8)
+                         else rng.uniform(8000, 24000), 0))
+        wcode.append(65 if (rainy and scenario == "storm") else 63 if rainy
+                     else rng.choice([0, 1, 2, 3]))
 
     daily_dates, tmax, tmin, rain_sum, rain_prob_max = [], [], [], [], []
-    wind_max, uv_max, sunrise_list, sunset_list = [], [], [], []
-
+    wind_max, uv_max, sunrise, sunset = [], [], [], []
     for d in range(7):
-        date = (now + dt.timedelta(days=d)).strftime("%Y-%m-%d")
-        daily_dates.append(date)
-        tmax.append(round(base_temp + random.uniform(2, 10), 1))
-        tmin.append(round(base_temp - random.uniform(2, 8), 1))
-        rain_sum.append(round(random.uniform(0, 30), 1))
-        rain_prob_max.append(random.choice([0, 20, 40, 60, 80, 90]))
-        wind_max.append(round(random.uniform(5, 25), 1))
-        uv_max.append(round(random.uniform(3, 11), 1))
-        base_date = (now + dt.timedelta(days=d)).strftime("%Y-%m-%d")
-        sunrise_list.append(f"{base_date}T06:{random.randint(10,30):02d}")
-        sunset_list.append(f"{base_date}T18:{random.randint(30,59):02d}")
+        day = (start + dt.timedelta(days=d)).strftime("%Y-%m-%d")
+        sl = slice(d * 24, d * 24 + 24)
+        daily_dates.append(day)
+        tmax.append(max(temps[sl]))
+        tmin.append(min(temps[sl]))
+        rain_sum.append(round(sum(precip[sl]), 1))
+        rain_prob_max.append(max(precip_prob[sl]))
+        wind_max.append(max(wind[sl]))
+        uv_max.append(max(uv[sl]))
+        sunrise.append(f"{day}T05:{rng.randint(30, 59):02d}")
+        sunset.append(f"{day}T17:{rng.randint(20, 49):02d}")
 
     return {
         "current_weather": {
-            "temperature":  round(base_temp, 1),
-            "windspeed":    round(random.uniform(2, 15), 1),
-            "weathercode":  random.choice([0, 1, 2, 3, 61, 80]),
-            "time":         now.strftime("%Y-%m-%dT%H:%M"),
+            "temperature": temps[0],
+            "windspeed": wind[0],
+            "weathercode": wcode[0],
+            "time": times[0],
         },
         "hourly": {
-            "time":                     hourly_times,
-            "temperature_2m":           temps,
-            "relative_humidity_2m":     humidity,
+            "time": times,
+            "temperature_2m": temps,
+            "apparent_temperature": feels,
+            "relative_humidity_2m": humidity,
             "precipitation_probability": precip_prob,
-            "precipitation":            precip,
-            "wind_speed_10m":           wind,
-            "wind_gusts_10m":           gusts,
-            "cloud_cover":              cloud,
-            "uv_index":                 uv,
-            "pressure_msl":             pressure,
-            "visibility":               vis,
+            "precipitation": precip,
+            "weather_code": wcode,
+            "wind_speed_10m": wind,
+            "wind_gusts_10m": gusts,
+            "cloud_cover": cloud,
+            "uv_index": uv,
+            "pressure_msl": pressure,
+            "visibility": vis,
         },
         "daily": {
-            "time":                         daily_dates,
-            "temperature_2m_max":           tmax,
-            "temperature_2m_min":           tmin,
-            "precipitation_sum":            rain_sum,
+            "time": daily_dates,
+            "temperature_2m_max": tmax,
+            "temperature_2m_min": tmin,
+            "precipitation_sum": rain_sum,
             "precipitation_probability_max": rain_prob_max,
-            "wind_speed_10m_max":           wind_max,
-            "uv_index_max":                 uv_max,
-            "sunrise":                      sunrise_list,
-            "sunset":                       sunset_list,
+            "wind_speed_10m_max": wind_max,
+            "uv_index_max": uv_max,
+            "sunrise": sunrise,
+            "sunset": sunset,
         },
         "_simulated": True,
+        "_scenario": scenario,
+        "_wind_unit": "m/s",
     }
 
 
-# ── Persist raw JSON payload ───────────────────────────────────────────────────
+# ── Lưu dữ liệu ───────────────────────────────────────────────────────────────
 def persist_raw(db: str, loc_id: int, payload: dict, scope: str = "full",
                 provider: str = "open-meteo"):
     con = sqlite3.connect(db)
     con.execute(
         "INSERT INTO weather_raw(location_id,fetched_at,scope,provider,payload)"
         " VALUES (?,?,?,?,?)",
-        (loc_id, dt.datetime.utcnow().isoformat(), scope, provider,
-         json.dumps(payload))
+        (loc_id, utcnow().isoformat(timespec="seconds"), scope, provider,
+         json.dumps(payload)),
     )
     con.commit()
     con.close()
 
 
-# ── Upsert normalised hourly + daily rows ─────────────────────────────────────
+def purge_old_raw(db: str = None, keep_days: int = 7) -> int:
+    """Xóa bản ghi weather_raw cũ hơn keep_days ngày. Trả về số dòng đã xóa."""
+    db = db or DB_PATH
+    cutoff = (utcnow() - dt.timedelta(days=keep_days)).isoformat(timespec="seconds")
+    con = sqlite3.connect(db)
+    cur = con.execute("DELETE FROM weather_raw WHERE fetched_at < ?", (cutoff,))
+    con.commit()
+    n = cur.rowcount
+    con.close()
+    return n
+
+
 def upsert_series(db: str, loc_id: int, data: dict):
     con = sqlite3.connect(db)
     cur = con.cursor()
 
-    # Hourly
     h = data["hourly"]
     times = h["time"]
     n = len(times)
-    get = lambda key: h.get(key, [None] * n)
+
+    def get(key):
+        return h.get(key) or [None] * n
 
     for i, ts in enumerate(times):
+        vis = get("visibility")[i]
         cur.execute(
             """INSERT OR REPLACE INTO weather_hourly
             (location_id, ts, temp_c, feels_c, humidity, wind_ms,
@@ -145,7 +226,7 @@ def upsert_series(db: str, loc_id: int, data: dict):
             (
                 loc_id, ts,
                 get("temperature_2m")[i],
-                None,                                    # feels_c not in Open-Meteo free
+                get("apparent_temperature")[i],
                 get("relative_humidity_2m")[i],
                 get("wind_speed_10m")[i],
                 get("wind_gusts_10m")[i],
@@ -154,16 +235,17 @@ def upsert_series(db: str, loc_id: int, data: dict):
                 get("cloud_cover")[i],
                 get("uv_index")[i],
                 get("pressure_msl")[i],
-                (get("visibility")[i] or 0) / 1000.0,
-                None,
-            )
+                None if vis is None else vis / 1000.0,
+                get("weather_code")[i],
+            ),
         )
 
-    # Daily
     d = data["daily"]
     days = d["time"]
     nd = len(days)
-    dget = lambda key: d.get(key, [None] * nd)
+
+    def dget(key):
+        return d.get(key) or [None] * nd
 
     for i, date in enumerate(days):
         cur.execute(
@@ -181,28 +263,29 @@ def upsert_series(db: str, loc_id: int, data: dict):
                 dget("uv_index_max")[i],
                 dget("sunrise")[i],
                 dget("sunset")[i],
-            )
+            ),
         )
 
     con.commit()
     con.close()
 
 
-# ── High-level fetch + store ──────────────────────────────────────────────────
+# ── Fetch + lưu ───────────────────────────────────────────────────────────────
 def fetch_and_store(loc_id: int, lat: float, lon: float, tz: str,
-                    simulate: bool = False,
-                    db: str = None) -> dict:
+                    simulate: bool = False, db: str = None,
+                    scenario: str = "normal") -> dict:
     db = db or DB_PATH
     if simulate:
-        data = generate_simulated_data(lat, lon)
+        data = generate_simulated_data(lat, lon, scenario=scenario)
         provider = "simulation"
     else:
         try:
             data = fetch_open_meteo(lat, lon, tz)
             provider = "open-meteo"
         except Exception as e:
-            print(f"[WARN] Open-Meteo failed ({e}), falling back to simulation.")
+            log.warning("Open-Meteo lỗi (%s), chuyển sang giả lập.", e)
             data = generate_simulated_data(lat, lon)
+            data["_fallback"] = True
             provider = "simulation"
 
     persist_raw(db, loc_id, data, scope="full", provider=provider)
@@ -213,6 +296,5 @@ def fetch_and_store(loc_id: int, lat: float, lon: float, tz: str,
 if __name__ == "__main__":
     from db.init_db import init_db
     init_db()
-    # Quick test with simulation
-    data = fetch_and_store(1, 19.0760, 72.8777, "Asia/Kolkata", simulate=True)
+    data = fetch_and_store(1, 21.0285, 105.8542, "Asia/Ho_Chi_Minh", simulate=True)
     print("Simulated current:", data["current_weather"])
