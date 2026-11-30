@@ -1,151 +1,152 @@
-# 🌦️ Weather Forecast & Alert Application
+# ⛅ Hệ thống Dự báo & Cảnh báo Thời tiết (Weather Forecast & Alert Application)
 
-[![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://python.org)
-[![Streamlit](https://img.shields.io/badge/Streamlit-1.35+-red.svg)](https://streamlit.io)
+[![Python](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://python.org)
+[![Streamlit](https://img.shields.io/badge/Streamlit-1.52+-red.svg)](https://streamlit.io)
 [![Open-Meteo](https://img.shields.io/badge/API-Open--Meteo-green.svg)](https://open-meteo.com)
-[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Tests](https://img.shields.io/badge/Pytest-51%20Passed-brightgreen.svg)](tests/)
 
-A complete, industry-oriented **Weather Forecast & Alert System** built in Python.
-Fetches real-time and 7-day forecast data via the free Open-Meteo API (no key required),
-evaluates configurable alert rules (rain, heat, wind, UV, humidity, fog), and serves
-everything through a dynamic **Streamlit dashboard** with interactive Plotly charts.
+> **Đồ án cuối kỳ — Môn: Giới thiệu về Dữ liệu lớn**  
+> **Trường Đại học Công nghiệp TP. Hồ Chí Minh (IUH) — Khoa Công nghệ Thông tin**
 
----
-
-## 🎯 Problem Statement
-
-Users across industries — logistics, agriculture, event planning, travel, public safety —
-need timely weather alerts to make operational decisions. This project automates:
-
-- **Data ingestion** from a public weather API (or offline simulation)
-- **Alert rule evaluation** (heat wave, heavy rain, high wind, UV, fog)
-- **Visual dashboards** (temperature trends, 7-day outlook, wind/humidity)
-- **Report generation** (CSV exports + markdown reports)
-- **Notification dispatch** (Email, with 12-hour de-duplication)
+| Thông tin | Chi tiết |
+|---|---|
+| **Nhóm thực hiện** | **Lê Hữu Trọng** (MSSV: `22652671`) · **Nguyễn Nhất Huy** (MSSV: `23716481`) |
+| **Lớp / Khóa** | `420300232901` — Khóa `K19` |
+| **Giảng viên hướng dẫn** | **TS. Bùi Thanh Hùng** |
 
 ---
 
-## 🏭 Industry Relevance
+## 🎯 Giới thiệu
 
-| Industry | Use Case |
-|----------|----------|
-| 🚚 Logistics | Delay shipments before storms |
-| 🌾 Agriculture | Schedule irrigation around rain forecasts |
-| ⚡ Energy | Predict solar/wind generation windows |
-| ✈️ Travel | Advise travellers on severe weather |
-| 🏗️ Construction | Pause outdoor work during heat/wind alerts |
-| 🎪 Events | Reschedule outdoor events before rain |
+**Weather Forecast & Alert Application** là hệ thống thu thập, lưu trữ, phân tích và cảnh báo thời tiết tự động xây dựng hoàn toàn bằng **Python**. Hệ thống kết nối trực tiếp **Open-Meteo REST API** (miễn phí, không cần API Key) cho toàn bộ **63 tỉnh, thành phố Việt Nam** cùng tọa độ tùy chọn, lưu trữ vào **SQLite (7 bảng)**, đánh giá **11 quy tắc cảnh báo phân cấp**, trực quan hóa qua **Streamlit & Plotly** và chủ động gửi **email cảnh báo tiếng Việt** theo từng thành phố với cơ chế chống spam **Debounce 12 giờ**.
 
 ---
 
-## ✨ Features
+## ✨ Tính năng nổi bật
 
-- 🌐 **Live weather** via Open-Meteo (free, no API key needed)
-- 🔌 **Simulation mode** — runs fully offline with realistic random data
-- 📍 **10 pre-loaded cities** + custom lat/lon input
-- 🚨 **11 alert rules** — Rain, Heavy Rain, Heat Wave, High Temp, Cold Wave, High Wind, Storm, High/Extreme UV, High Humidity, Low Visibility
-- 📊 **5 interactive Plotly charts** — 24h temp+rain, 7-day outlook, wind & humidity, UV & cloud, rain probability
-- 📥 **3 download formats** — Hourly CSV, Daily CSV, Markdown report
-- 🗄️ **SQLite persistence** — all data cached locally
-- 🔔 **Notifications** — Gmail SMTP (optional, with 12h debounce)
-- 🔄 **Auto-refresh** — configurable interval in dashboard
-
----
-
-## 🛠️ Tech Stack
-
-| Layer | Technology |
-|-------|-----------|
-| Language | Python 3.11+ |
-| Dashboard | Streamlit |
-| Charts | Plotly |
-| Data | Pandas |
-| HTTP Client | httpx, requests |
-| Database | SQLite3 |
-| Weather API | Open-Meteo (free) |
-| Env vars | python-dotenv |
-| Notifications | Gmail SMTP |
+- 🌐 **Dữ liệu thời gian thực** qua Open-Meteo (12 biến theo giờ × 168 giờ và 8 biến theo ngày × 7 ngày), chuẩn hóa sẵn đơn vị gió `m/s` và tự động nhận diện múi giờ (`timezone=auto`).
+- 📍 **Đầy đủ 63 tỉnh, thành phố Việt Nam** (5 TP trực thuộc TW đứng đầu) + hỗ trợ nhập tọa độ `(vĩ độ, kinh độ)` tùy chỉnh.
+- 🔌 **Chế độ giả lập & chịu lỗi mềm (Graceful Degradation)**: Tự động chuyển sang bộ mô phỏng **4 kịch bản** (`Bình thường`, `Bão / mưa lớn`, `Nắng nóng`, `Rét đậm`) khi mất kết nối mạng để ứng dụng không bao giờ bị lỗi sập.
+- 🚨 **Rule Engine 11 quy tắc cảnh báo**: Phân 3 cấp độ (*Nghiêm trọng*, *Cảnh báo*, *Thông tin*), lọc khung giờ từ **thời điểm địa phương hiện tại** (`_from_now`), tự khử trùng cảnh báo nhẹ khi có cảnh báo nặng cùng loại và Việt hóa hoàn toàn (kèm 28 mã thời tiết WMO).
+- 📊 **Dashboard tương tác**: 6 thẻ chỉ số responsive (CSS Grid), **5 biểu đồ Plotly** hỗ trợ Light/Dark mode, bảng 48 giờ và chế độ **tự động làm mới** không chặn (`st.fragment`).
+- 📥 **Xuất báo cáo trong bộ nhớ**: CSV 48 giờ, CSV 7 ngày (mã hóa `UTF-8 BOM` mở đúng tiếng Việt trên Excel, bảo toàn giá trị `0`) và báo cáo Markdown.
+- 📧 **Thông báo Gmail SMTP chuyên nghiệp**: Đăng ký theo từng thành phố, gộp cảnh báo vào 1 email đa phần HTML/Plain Text tiếng Việt, **Debounce 12 giờ** (tự gửi lại ngay khi nâng mức), Retry Exponential Backoff (2s–4s–8s) và **bản tin sáng 07:00** hằng ngày.
+- ✅ **Chất lượng mã nguồn**: **51 unit tests (Pytest)** đạt 100%, chuẩn PEP8 với **Ruff** và tự động kiểm tra qua **GitHub Actions CI**.
 
 ---
 
-## 📁 Folder Structure
+## 📸 Giao diện thực tế
 
-```
+### 1. Màn hình chính (Dữ liệu thời gian thực & Biểu đồ 24h)
+![Giao diện chính Dashboard](images/dashboard_main.png)
+
+### 2. Chế độ giả lập kịch bản Bão / mưa lớn (Cảnh báo Nghiêm trọng)
+![Cảnh báo bão Nghiêm trọng](images/dashboard_storm_alert.png)
+
+### 3. Tab Quản lý đăng ký & Thông báo Email theo thành phố
+![Tab quản lý Email](images/dashboard_email_tab.png)
+
+---
+
+## 🏗️ Kiến trúc & Cấu trúc thư mục
+
+```text
 Weather-Forecast-Alert-Application/
-│
-├── dashboard.py          ← Streamlit dashboard (main UI)
-├── main.py               ← CLI entry point
-├── requirements.txt      ← Python dependencies
-├── .env.example          ← Environment variable template
-├── .gitignore
+├── dashboard.py              # Giao diện Web Streamlit (2 tab: Thời tiết & Email)
+├── main.py                   # Điểm vào dòng lệnh CLI (9 lệnh quản trị)
+├── requirements.txt          # Thư viện lõi đã ghim phiên bản
+├── requirements-dev.txt      # Công cụ kiểm thử & kiểm tra tĩnh (pytest, ruff)
+├── ruff.toml                 # Cấu hình chuẩn mã nguồn PEP8
+├── .env.example              # Mẫu biến môi trường Gmail SMTP
+├── .github/workflows/ci.yml  # GitHub Actions CI (chạy Ruff & Pytest tự động)
 │
 ├── db/
-│   ├── schema.sql        ← SQLite table definitions
-│   ├── init_db.py        ← DB initialiser + default cities
-│   └── weather.db        ← Generated database (gitignored)
+│   ├── schema.sql            # Lược đồ 7 bảng SQLite (locations, weather_raw, weather_hourly,
+│   │                         # weather_daily, alert_log, subscriptions, notification_log)
+│   └── init_db.py            # Khởi tạo CSDL, tự động migration & nạp 63 tỉnh/thành VN
 │
 ├── src/
-│   ├── ingest.py         ← Open-Meteo fetcher + simulation generator
-│   ├── rules.py          ← Alert rule engine (11 rules)
-│   └── report.py         ← CSV + Markdown report generator
-│
-├── jobs/
-│   └── refresh.py        ← Scheduled batch refresh job
+│   ├── ingest.py             # Thu thập Open-Meteo API, fallback & bộ mô phỏng 4 kịch bản
+│   ├── rules.py              # Rule Engine 11 luật, lọc giờ hiện tại & khử trùng cấp độ
+│   ├── i18n_vi.py            # Việt hóa 11 cảnh báo, ngày tháng & 28 mã thời tiết WMO
+│   └── report.py             # Xuất CSV (UTF-8 BOM, bảo toàn số 0) & Markdown
 │
 ├── notify/
-│   ├── alert.py          ← Alert dispatcher
-│   ├── email_service.py  ← Gmail SMTP client (HTML/Text, retry, digest)
-│   └── subscriptions.py  ← Subscription manager (per-city recipients)
+│   ├── alert.py              # Điều phối cảnh báo, Debounce 12h & Bản tin sáng 07:00
+│   ├── email_service.py      # Đóng gói email HTML/Text tiếng Việt, SMTP SSL & Retry
+│   └── subscriptions.py      # Quản lý đăng ký nhận tin theo từng thành phố
 │
-├── src/
-│   ├── i18n_vi.py        ← Vietnamese labels, descriptions, and weather translations
-│   ├── ingest.py         ← Open-Meteo fetcher + simulation generator
-│   ├── rules.py          ← Alert rule engine (11 rules)
-│   └── report.py         ← CSV + Markdown report generator
+├── jobs/
+│   └── refresh.py            # Tác vụ nền làm mới hàng loạt & dọn weather_raw quá 7 ngày
 │
-├── tests/                ← Pytest test suite (51 test cases)
-├── data/                 ← Sample JSON payloads (for reference)
-├── outputs/              ← Generated CSV files
-├── reports/              ← Generated Markdown reports
-├── images/               ← Screenshots for README
-└── docs/                 ← Extended documentation
+├── tests/                    # 51 unit tests (Pytest) + 3 smoke tests
+└── images/                   # Ảnh chụp màn hình giao diện hệ thống
 ```
 
 ---
 
-## ⚙️ Installation
+## 🚨 Danh sách 11 quy tắc cảnh báo
 
-### 1. Clone the repository
+| Mã luật | Tên tiếng Việt | Điều kiện kích hoạt | Mức độ |
+|---|---|---|---|
+| `HEAVY_RAIN` | ⛈️ Mưa lớn | Tổng lượng mưa 24 giờ tới ≥ 10 mm | 🔴 Nghiêm trọng |
+| `HEAT_WAVE` | 🌡️ Nắng nóng gay gắt | Nhiệt độ cao nhất ngày mai ≥ 40 °C | 🔴 Nghiêm trọng |
+| `WIND_STORM` | 🌪️ Gió bão | Gió giật 24 giờ tới ≥ 25 m/s (90 km/h) | 🔴 Nghiêm trọng |
+| `UV_EXTREME` | 🔆 Chỉ số UV cực cao | Chỉ số UV cực đại hôm nay ≥ 11 | 🔴 Nghiêm trọng |
+| `RAIN_SOON` | 🌧️ Sắp có mưa | Xác suất mưa 12 giờ tới ≥ 60% | ⚠️ Cảnh báo |
+| `HIGH_TEMP` | ☀️ Nhiệt độ cao | Nhiệt độ cao nhất ngày mai ≥ 35 °C | ⚠️ Cảnh báo |
+| `COLD_WAVE` | 🥶 Rét đậm | Nhiệt độ thấp nhất ngày mai ≤ 5 °C | ⚠️ Cảnh báo |
+| `WIND_HIGH` | 💨 Gió mạnh | Gió giật 24 giờ tới ≥ 15 m/s (54 km/h) | ⚠️ Cảnh báo |
+| `UV_HIGH` | 🕶️ Chỉ số UV cao | Chỉ số UV cực đại hôm nay ≥ 8 | ⚠️ Cảnh báo |
+| `LOW_VISIBILITY` | 🌫️ Tầm nhìn thấp | Tầm nhìn xa 12 giờ tới < 1 km | ⚠️ Cảnh báo |
+| `HIGH_HUMIDITY` | 💧 Độ ẩm cao | Độ ẩm tương đối 12 giờ tới ≥ 85% | ℹ️ Thông tin |
+
+---
+
+## ⚙️ Cài đặt & Chạy ứng dụng
+
+### 1. Tải mã nguồn
 ```bash
-git clone https://github.com/YOUR_USERNAME/Weather-Forecast-Alert-Application.git
+git clone https://github.com/tronglehuu/Weather-Forecast-Alert-Application.git
 cd Weather-Forecast-Alert-Application
 ```
 
-### 2. Create and activate a virtual environment
+### 2. Tạo môi trường ảo & cài đặt thư viện
 ```bash
 # Windows
 python -m venv venv
-venv\Scripts\activate
+.\venv\Scripts\activate
 
-# Mac / Linux
-python3 -m venv venv
-source venv/bin/activate
-```
-
-### 3. Install & upgrade dependencies
-```bash
-python -m pip install --upgrade pip
-pip install -r requirements.txt --upgrade
+# Cài đặt thư viện
+pip install -r requirements.txt
 pip install -r requirements-dev.txt
 ```
 
-### 4. Set up environment variables (optional)
+### 3. Cấu hình Gmail SMTP (tùy chọn để gửi Email thật)
 ```bash
 cp .env.example .env
-# Chỉnh sửa .env — cấu hình Gmail SMTP (sử dụng Mật khẩu ứng dụng / App Password)
+# Mở file .env và điền SMTP_USER (Gmail) + SMTP_PASS (App Password 16 ký tự)
+# Lưu ý: file .env đã được chặn trong .gitignore để bảo mật mật khẩu.
 ```
 
-### 5. Chạy kiểm thử tự động (Unit Tests & Linter)
+### 4. Khởi chạy Dashboard Web
+```bash
+python main.py dashboard
+# Hoặc: streamlit run dashboard.py
+```
+Mở trình duyệt tại: `http://localhost:8501`
+
+### 5. Các lệnh dòng lệnh (CLI) hữu ích
+```bash
+python main.py locations                                                  # Liệt kê 63 tỉnh/thành VN
+python main.py current --city "Hà Nội"                                    # Xem nhanh thời tiết tại terminal
+python main.py fetch --simulate --scenario storm --alerts --dry-run       # Quét & xem trước email cảnh báo
+python main.py notify-test --to email_cua_ban@gmail.com                   # Gửi email kiểm tra SMTP
+python main.py subscribe --email a@gmail.com --city "Hà Nội" --min warn --digest
+python main.py digest --dry-run                                           # Xem trước bản tin 07:00 sáng
+```
+
+### 6. Chạy kiểm thử tự động & kiểm tra chuẩn code
 ```bash
 python -m pytest tests -q
 python -m ruff check .
@@ -153,133 +154,14 @@ python -m ruff check .
 
 ---
 
-## 🚀 How to Run
+## 📊 Tóm tắt kết quả thực nghiệm
 
-### Option A — Streamlit Dashboard (recommended)
-```bash
-# Real data from Open-Meteo API
-streamlit run dashboard.py
-
-# OR via CLI
-python main.py dashboard
-```
-Open http://localhost:8501 in your browser.
-
-### Option B — Simulation Mode (offline, no internet needed)
-Enable the **Simulation Mode** toggle in the dashboard sidebar.
-
-### Option C — Command Line
-```bash
-# Fetch all cities (real API)
-python main.py fetch
-
-# Fetch with simulation scenarios (normal, storm, heat, cold)
-python main.py fetch --simulate --scenario storm
-
-# Fetch + dispatch alerts (with optional dry-run preview)
-python main.py fetch --simulate --scenario storm --alerts
-python main.py fetch --alerts --dry-run
-
-# Print current weather for one city
-python main.py current --city "Hà Nội"
-
-# List all saved locations (Vietnamese cities)
-python main.py locations
-
-# Email subscriptions & test
-python main.py notify-test --to you@gmail.com
-python main.py subscribe --email you@gmail.com --city "Hà Nội" --min warn --digest
-python main.py subscriptions
-python main.py digest --dry-run
-```
-
-### Option D — Scheduled refresh (cron)
-```bash
-# Add to crontab (refresh every 2 hours):
-0 */2 * * * cd /path/to/project && python jobs/refresh.py
-```
+- **Bộ suy luận cảnh báo (1.200 lượt mô phỏng = 300 lượt × 4 kịch bản)**: Giảm **99,3%** cảnh báo nhiễu trong điều kiện bình thường (tỷ lệ trạng thái yên tĩnh tăng từ `0,0%` lên `99,0%`), giảm **31,1% – 64,5%** cảnh báo trùng lặp ở các kịch bản cực đoan, thời gian xử lý trung bình chỉ **4,80 – 5,58 ms/lượt**.
+- **Hệ thống Email chống spam (chu kỳ 24 giờ, 3 người nhận tại 2 thành phố)**: Giảm từ **144 email xuống còn 6 email** (tỷ lệ giảm spam `ESRR = 95,83%`).
+- **Kiểm thử tự động**: **51 / 51 unit tests đạt (100%)** (`test_rules`: 17, `test_email`: 23, `test_report`: 7, `test_ingest`: 4).
 
 ---
 
-## 🚨 Alert Rules
+## 📄 Giấy phép
 
-| Code | Label | Condition | Severity |
-|------|-------|-----------|----------|
-| RAIN_SOON | Rain Expected Soon | Precip. prob ≥ 60% in 12h | ⚠️ warn |
-| HEAVY_RAIN | Heavy Rain Alert | Rain ≥ 10mm in 24h | 🔴 critical |
-| HEAT_WAVE | Heat Wave Warning | Max temp ≥ 40°C tomorrow | 🔴 critical |
-| HIGH_TEMP | High Temperature | Max temp ≥ 35°C tomorrow | ⚠️ warn |
-| COLD_WAVE | Cold Wave Warning | Min temp ≤ 5°C tomorrow | ⚠️ warn |
-| WIND_HIGH | High Wind Alert | Gusts ≥ 15 m/s in 24h | ⚠️ warn |
-| WIND_STORM | Storm Wind Warning | Gusts ≥ 25 m/s in 24h | 🔴 critical |
-| UV_HIGH | High UV Index | UV ≥ 8 today | ⚠️ warn |
-| UV_EXTREME | Extreme UV Index | UV ≥ 11 today | 🔴 critical |
-| HIGH_HUMIDITY | High Humidity | Humidity ≥ 85% in 12h | ℹ️ info |
-| LOW_VISIBILITY | Low Visibility | Vis < 1 km in 12h | ⚠️ warn |
-
----
-
-## 📸 Expected Outputs
-
-When running the project you will see / can capture:
-
-1. **Terminal output** — city names, fetch status, alert codes
-2. **Streamlit dashboard** — metric cards, 5 chart tabs, alert banners
-3. **Hourly CSV** — `outputs/<city>_hourly_<timestamp>.csv`
-4. **Daily CSV** — `outputs/<city>_daily_<timestamp>.csv`
-5. **Markdown report** — `reports/<city>_report_<timestamp>.md`
-6. **SQLite DB** — `db/weather.db` (queryable with DB Browser for SQLite)
-
----
-
-## 🎓 Learning Outcomes
-
-After completing this project you will understand:
-
-- REST API integration with `httpx` / `requests`
-- JSON response parsing and normalisation
-- SQLite database design and ORM-free queries
-- Pandas DataFrames for time-series analysis
-- Plotly interactive charts inside Streamlit
-- Rule-engine pattern (data-driven alert conditions)
-- Environment variable management with `.env`
-- SMTP email integration
-- Git workflow with meaningful commit messages
-- Writing production-quality Python: modular, commented, error-handled
-
----
-
-## 💼 Interview Q&A (Quick Reference)
-
-**Q: Explain your project.**
-A: I built a Python application that fetches real-time and 7-day forecast data from the Open-Meteo API (free, no key required) for any city. It parses JSON responses, stores data in SQLite, evaluates 11 configurable alert rules (rain, heat, wind, UV, etc.), and displays everything in an interactive Streamlit dashboard with Plotly charts. Users can download CSV reports and receive email alerts.
-
-**Q: Why Open-Meteo?**
-A: It's completely free, requires no API key, supports 150+ weather variables, and provides hourly + daily forecasts for any lat/lon globally — perfect for a student project.
-
-**Q: How does your alert engine work?**
-A: Each alert is a dataclass with a code, label, description, severity, and a Python lambda that evaluates a context dict derived from the fetched data. The engine iterates all rules, evaluates each condition, collects fired alerts, and sorts them by severity. Notifications are de-duplicated with a 12-hour window stored in SQLite.
-
----
-
-## 🗓️ Day-wise Proof Plan (GitHub Commits)
-
-| Day | Task | Commit Message |
-|-----|------|----------------|
-| 1 | Setup, DB schema, init_db | `feat: project setup and SQLite schema` |
-| 2 | API integration (ingest.py) | `feat: Open-Meteo ingestion client` |
-| 3 | JSON parsing, simulation mode | `feat: JSON parsing and simulation data generator` |
-| 4 | Alert rules engine | `feat: 11-rule alert engine with severity levels` |
-| 5 | Streamlit dashboard + charts | `feat: Streamlit dashboard with 5 Plotly charts` |
-| 6 | Reports, downloads, README | `docs: CSV/Markdown reports, full README, screenshots` |
-
----
-
-## 📄 License
-
-MIT — free for educational use and GitHub portfolio projects.
-
----
-
-*Built with ❤️ using Python, Streamlit, and Open-Meteo.*
-
+MIT License — Phát triển phục vụ mục đích học tập và nghiên cứu.
