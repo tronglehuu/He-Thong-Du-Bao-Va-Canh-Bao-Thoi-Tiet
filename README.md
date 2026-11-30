@@ -159,3 +159,20 @@ python -m ruff check .
 - **Bộ suy luận cảnh báo (1.200 lượt mô phỏng = 300 lượt × 4 kịch bản)**: Giảm **99,3%** cảnh báo nhiễu trong điều kiện bình thường (tỷ lệ trạng thái yên tĩnh tăng từ `0,0%` lên `99,0%`), giảm **31,1% – 64,5%** cảnh báo trùng lặp ở các kịch bản cực đoan, thời gian xử lý trung bình chỉ **4,80 – 5,58 ms/lượt**.
 - **Hệ thống Email chống spam (chu kỳ 24 giờ, 3 người nhận tại 2 thành phố)**: Giảm từ **144 email xuống còn 6 email** (tỷ lệ giảm spam `ESRR = 95,83%`).
 - **Kiểm thử tự động**: **51 / 51 unit tests đạt (100%)** (`test_rules`: 17, `test_email`: 23, `test_report`: 7, `test_ingest`: 4).
+
+---
+
+## 📚 Tài liệu tham khảo
+
+1. Bauer, P., Thorpe, A., & Brunet, G. (2015). *The quiet revolution of numerical weather prediction*. Nature, 525(7567), 47–55.
+2. World Meteorological Organization – WMO (2018). *Multi-hazard Early Warning Systems: A Checklist*. Geneva, Switzerland.
+3. Shi, X., Chen, Z., Wang, H., Yeung, D.-Y., Wong, W.-K., & Woo, W.-C. (2015). *Convolutional LSTM Network: A Machine Learning Approach for Precipitation Nowcasting*. NeurIPS, 28, 802–810.
+4. Bi, K., Xie, L., Zhang, H., Chen, X., Gu, X., & Tian, Q. (2023). *Accurate medium-range global weather forecasting with 3D neural networks*. Nature, 619(7970), 533–538.
+5. Lam, R., Sanchez-Gonzalez, A., Willson, M., et al. (2023). *Learning skillful medium-range global weather forecasting*. Science, 382(6677), 1416–1421.
+6. Zippenfenig, P. (2023). *Open-Meteo.com Weather API*. Zenodo. https://doi.org/10.5281/zenodo.7970649
+7. Hipp, D. R., Kennedy, D., & Mistachkin, J. (2024). *SQLite Database Engine Documentation*. https://www.sqlite.org/docs.html
+8. Streamlit Inc. (2024). *Streamlit Documentation: Build and Share Data Apps in Python*. https://docs.streamlit.io
+9. Klensin, J. (2008). *Simple Mail Transfer Protocol (SMTP)*, RFC 5321, IETF.
+10. Freed, N., Borenstein, N., & Moore, K. (1996). *MIME & Message Header Extensions for Non-ASCII Text*, RFC 2045–2047, IETF.
+11. World Meteorological Organization – WMO (2021). *WMO Guidelines on Multi-hazard Impact-based Forecast and Warning Services (Part II)*, WMO-No. 1150.
+12. Cash, J. J. (2009). *Alert fatigue*. American Journal of Health-System Pharmacy, 66(23), 2098–2101.
