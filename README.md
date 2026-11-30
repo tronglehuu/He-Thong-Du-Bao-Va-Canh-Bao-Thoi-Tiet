@@ -1,4 +1,4 @@
-# ⛅ Hệ thống Dự báo & Cảnh báo Thời tiết (Weather Forecast & Alert Application)
+# ⛅ Hệ thống Dự báo & Cảnh báo Thời tiết
 
 [![Python](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://python.org)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.52+-red.svg)](https://streamlit.io)
@@ -18,7 +18,7 @@
 
 ## 🎯 Giới thiệu
 
-**Weather Forecast & Alert Application** là hệ thống thu thập, lưu trữ, phân tích và cảnh báo thời tiết tự động xây dựng hoàn toàn bằng **Python**. Hệ thống kết nối trực tiếp **Open-Meteo REST API** (miễn phí, không cần API Key) cho toàn bộ **63 tỉnh, thành phố Việt Nam** cùng tọa độ tùy chọn, lưu trữ vào **SQLite (7 bảng)**, đánh giá **11 quy tắc cảnh báo phân cấp**, trực quan hóa qua **Streamlit & Plotly** và chủ động gửi **email cảnh báo tiếng Việt** theo từng thành phố với cơ chế chống spam **Debounce 12 giờ**.
+**Hệ thống Dự báo & Cảnh báo Thời tiết** là ứng dụng thu thập, lưu trữ, phân tích và cảnh báo thời tiết tự động xây dựng hoàn toàn bằng **Python**. Hệ thống kết nối trực tiếp **Open-Meteo REST API** (miễn phí, không cần API Key) cho toàn bộ **63 tỉnh, thành phố Việt Nam** cùng tọa độ tùy chọn, lưu trữ vào **SQLite (7 bảng)**, đánh giá **11 quy tắc cảnh báo phân cấp**, trực quan hóa qua **Streamlit & Plotly** và chủ động gửi **email cảnh báo tiếng Việt** theo từng thành phố với cơ chế chống spam **Debounce 12 giờ**.
 
 ---
 
@@ -51,7 +51,7 @@
 ## 🏗️ Kiến trúc & Cấu trúc thư mục
 
 ```text
-Weather-Forecast-Alert-Application/
+He-Thong-Du-Bao-Va-Canh-Bao-Thoi-Tiet/
 ├── dashboard.py              # Giao diện Web Streamlit (2 tab: Thời tiết & Email)
 ├── main.py                   # Điểm vào dòng lệnh CLI (9 lệnh quản trị)
 ├── requirements.txt          # Thư viện lõi đã ghim phiên bản
@@ -107,8 +107,8 @@ Weather-Forecast-Alert-Application/
 
 ### 1. Tải mã nguồn
 ```bash
-git clone https://github.com/tronglehuu/Weather-Forecast-Alert-Application.git
-cd Weather-Forecast-Alert-Application
+git clone https://github.com/tronglehuu/He-Thong-Du-Bao-Va-Canh-Bao-Thoi-Tiet.git
+cd He-Thong-Du-Bao-Va-Canh-Bao-Thoi-Tiet
 ```
 
 ### 2. Tạo môi trường ảo & cài đặt thư viện
